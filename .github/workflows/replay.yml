@@ -1,4 +1,4 @@
-name: Agent Runtime restart replay
+name: Agent Runtime verification
 on:
   workflow_dispatch:
   push:
@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   replay:
-    name: Three restart cases on Linux
+    name: Approval, restart and full regression on Linux
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -18,8 +18,13 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ChanterAi/chanter-agent-runtime
-          ref: eea849b7e7e5bae8c5e96465df14e13a318b9c3d
+          ref: e240421adec1cc11daa14e512ad9119140001b51
           persist-credentials: false
+      - name: Confirm the runtime revision and original test tree
+        run: |
+          git rev-parse HEAD HEAD:tests
+          test "$(git rev-parse HEAD)" = "e240421adec1cc11daa14e512ad9119140001b51"
+          test "$(git rev-parse HEAD:tests)" = "d982ffcf436eb9b3d89e27587fc5fb49ffff78e3"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
@@ -35,3 +40,24 @@ jobs:
           node --test --test-reporter=tap --test-name-pattern="restart replay" dist/tests/durableIdempotencyStore.test.js | tee "$RUNNER_TEMP/replay.tap"
           grep -Fxq '# tests 3' "$RUNNER_TEMP/replay.tap"
           grep -Fxq '# pass 3' "$RUNNER_TEMP/replay.tap"
+      - name: Require all 44 approval, store and end-to-end cases
+        run: |
+          set -eo pipefail
+          node --test --test-reporter=tap \
+            dist/tests/approvalGates.test.js \
+            dist/tests/durableIdempotencyStore.test.js \
+            dist/tests/durableEndToEndMissionProof.test.js | tee "$RUNNER_TEMP/targeted.tap"
+          grep -Fxq '# tests 44' "$RUNNER_TEMP/targeted.tap"
+          grep -Fxq '# pass 44' "$RUNNER_TEMP/targeted.tap"
+          for counter in fail cancelled skipped todo; do
+            grep -Fxq "# $counter 0" "$RUNNER_TEMP/targeted.tap"
+          done
+      - name: Check all 688 tests in this public revision
+        run: |
+          set -eo pipefail
+          node --test --test-reporter=tap 'dist/tests/**/*.test.js' | tee "$RUNNER_TEMP/full.tap"
+          grep -Fxq '# tests 688' "$RUNNER_TEMP/full.tap"
+          grep -Fxq '# pass 688' "$RUNNER_TEMP/full.tap"
+          for counter in fail cancelled skipped todo; do
+            grep -Fxq "# $counter 0" "$RUNNER_TEMP/full.tap"
+          done

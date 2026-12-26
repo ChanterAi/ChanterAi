@@ -1,0 +1,56 @@
+# How to check a restart
+
+**26 December 2026** · [Public Agent Runtime at `eea849b`](https://github.com/ChanterAi/chanter-agent-runtime/tree/eea849b7e7e5bae8c5e96465df14e13a318b9c3d) · Linux x86-64 · Node.js 24.24.0 · npm 11.21.3
+
+The important number in this test is **one**. A worker saves a result and exits. A new Node process submits the same job against the same directory. The test checks that the new worker returns the original output and that the local adapter has still run exactly once.
+
+## Run the three replay cases
+
+Use a fresh checkout with Git, Node.js and npm. The tests use temporary local files. They need no CHANTER account, model key or publishing credentials.
+
+```sh
+git clone https://github.com/ChanterAi/chanter-agent-runtime.git
+cd chanter-agent-runtime
+git checkout --detach eea849b7e7e5bae8c5e96465df14e13a318b9c3d
+npm ci --ignore-scripts
+npm run build
+node --test --test-name-pattern="restart replay" dist/tests/durableIdempotencyStore.test.js
+```
+
+| Request after restart | Expected outcome |
+| --- | --- |
+| [Same job, same key](https://github.com/ChanterAi/chanter-agent-runtime/blob/eea849b7e7e5bae8c5e96465df14e13a318b9c3d/tests/durableIdempotencyStore.test.ts#L367-L388) | Return the stored output. The adapter call count stays at one. |
+| [Changed caption](https://github.com/ChanterAi/chanter-agent-runtime/blob/eea849b7e7e5bae8c5e96465df14e13a318b9c3d/tests/durableIdempotencyStore.test.ts#L390-L404) | Reject the changed payload before calling the adapter. |
+| [Changed account, workspace, provider or key](https://github.com/ChanterAi/chanter-agent-runtime/blob/eea849b7e7e5bae8c5e96465df14e13a318b9c3d/tests/durableIdempotencyStore.test.ts#L406-L441) | Reject the mismatch without calling the adapter again. |
+
+All three cases passed in this run. They cover a **completed local operation**. A remote service might accept a request just before a worker crashes, leaving no saved confirmation. That case needs a separate check of the external state.
+
+## Wider checks on the same revision
+
+Run these from the same directory to see the limits of the example.
+
+```sh
+node --test dist/tests/approvalGates.test.js dist/tests/durableIdempotencyStore.test.js
+node --test dist/tests/durableEndToEndMissionProof.test.js
+```
+
+| Test file | Passed | What the run showed |
+| --- | ---: | --- |
+| [Approval gates](https://github.com/ChanterAi/chanter-agent-runtime/blob/eea849b7e7e5bae8c5e96465df14e13a318b9c3d/tests/approvalGates.test.ts) | 15 of 15 | Guarded tasks wait for an approval decision. |
+| [Durable store](https://github.com/ChanterAi/chanter-agent-runtime/blob/eea849b7e7e5bae8c5e96465df14e13a318b9c3d/tests/durableIdempotencyStore.test.ts) | 23 of 24 | The three replay cases above passed. One approval checkpoint case failed. |
+| [End-to-end mission](https://github.com/ChanterAi/chanter-agent-runtime/blob/eea849b7e7e5bae8c5e96465df14e13a318b9c3d/tests/durableEndToEndMissionProof.test.ts) | 0 of 5 | All five stopped during approval setup, before they could establish end-to-end behavior. |
+
+The six failures reported `APPROVAL_INVALID_PATH` for the repository root on Linux. See the [path validation code](https://github.com/ChanterAi/chanter-agent-runtime/blob/eea849b7e7e5bae8c5e96465df14e13a318b9c3d/src/approvalCheckpointAuthority.ts#L655-L665). These results cover the three files listed here. The replay cases are included in the durable store count.
+
+## Internal build
+
+These are first-party observations from the CHANTER OS development environment on **26 December 2026**. The public repositories are selected snapshots. The commands above only exercise the public runtime.
+
+| Observation | Evidence and scope |
+| --- | --- |
+| Git operations | At 17:52 UTC the mission ledger held four verified outcomes, two local and two remote. Each operation had a human grant to create one new Git reference in a reserved sandbox namespace. Verification required reading the reference back. |
+| Recovery | One of the four missions needed recovery and reached a verified outcome. Across the four missions the ledger recorded five action attempts. The sample is too small to estimate reliability. |
+| Runtime consistency | At 17:51 UTC all 49 MCP tool declarations matched across source, build and the connected process. This checks which tools the server exposes. It says nothing about whether each tool succeeds. |
+| Work in progress | An isolated worker review exercised 21 checks around creating files, including changes to scope and conflicts with existing files. This was a review of a proposed change. Activation and full system acceptance remain separate steps. |
+
+These are development checks. Production readiness remains unverified.

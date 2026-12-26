@@ -23,7 +23,9 @@ node --test --test-name-pattern="restart replay" dist/tests/durableIdempotencySt
 | [Changed caption](https://github.com/ChanterAi/chanter-agent-runtime/blob/eea849b7e7e5bae8c5e96465df14e13a318b9c3d/tests/durableIdempotencyStore.test.ts#L390-L404) | Reject the changed payload before calling the adapter. |
 | [Changed account, workspace, provider or key](https://github.com/ChanterAi/chanter-agent-runtime/blob/eea849b7e7e5bae8c5e96465df14e13a318b9c3d/tests/durableIdempotencyStore.test.ts#L406-L441) | Reject the mismatch without calling the adapter again. |
 
-All three cases passed in this run. They cover a **completed local operation**. A remote service might accept a request just before a worker crashes, leaving no saved confirmation. That case needs a separate check of the external state.
+[GitHub Actions ran all three cases](https://github.com/ChanterAi/ChanterAi/actions/runs/51986681772) on Linux with Node.js 24.24.0. All three passed with zero skips. The [workflow](https://github.com/ChanterAi/ChanterAi/blob/main/.github/workflows/replay.yml) checks the test count as well as the exit code.
+
+The three cases cover a **completed local operation**. A remote service might accept a request just before a worker crashes, leaving no saved confirmation. That case needs a separate check of the external state.
 
 ## Wider checks on the same revision
 
@@ -52,5 +54,19 @@ These are first-party observations from the CHANTER OS development environment o
 | Recovery | One of the four missions needed recovery and reached a verified outcome. Across the four missions the ledger recorded five action attempts. The sample is too small to estimate reliability. |
 | Runtime consistency | At 17:51 UTC all 49 MCP tool declarations matched across source, build and the connected process. This checks which tools the server exposes. It says nothing about whether each tool succeeds. |
 | Work in progress | An isolated worker review exercised 21 checks around creating files, including changes to scope and conflicts with existing files. This was a review of a proposed change. Activation and full system acceptance remain separate steps. |
+
+### What counts as a verified Git operation?
+
+In this sandbox, the only permitted change is to create a new reference at the repository’s current commit. An existing reference cannot move. A second read checks the actual result.
+
+```mermaid
+flowchart TD
+    A["Proposed Git reference"] --> B{"Signed approval for this change?"}
+    B -->|No| C["Wait for approval"]
+    B -->|Yes| D["Create one reference"]
+    D --> E{"Independent read matches?"}
+    E -->|Yes| F["Record verified outcome"]
+    E -->|Unclear| G["Resolve the discrepancy before closing"]
+```
 
 These are development checks. Production readiness remains unverified.

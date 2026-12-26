@@ -1,0 +1,37 @@
+name: Agent Runtime restart replay
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/replay.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    name: Three restart cases on Linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fetch the public revision documented in verification.md
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ChanterAi/chanter-agent-runtime
+          ref: eea849b7e7e5bae8c5e96465df14e13a318b9c3d
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Build from the lockfile
+        run: |
+          node --version
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+      - name: Run the restart cases and require three passes
+        run: |
+          set -eo pipefail
+          node --test --test-reporter=tap --test-name-pattern="restart replay" dist/tests/durableIdempotencyStore.test.js | tee "$RUNNER_TEMP/replay.tap"
+          grep -Fxq '# tests 3' "$RUNNER_TEMP/replay.tap"
+          grep -Fxq '# pass 3' "$RUNNER_TEMP/replay.tap"
